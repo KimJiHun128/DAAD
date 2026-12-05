@@ -79,7 +79,6 @@ PyTorch's default weight decay of 0.01.
   those two sets from noise-perturbed features. Interpolation and
   extrapolation use lambda 0.5 and pair corresponding patch positions in
   images separated by `--image_gap` (5 in the main run) within each batch.
-  Batches can span patient boundaries.
 - **FS.** After FLA, `gap` ranks patch-feature rows by the mean across
   channels and `gmp` ranks them by the maximum. For a nonempty input with
   `N` rows, each ranking selects `k = max(1, int(N * fs_keep_ratio))`.
