@@ -99,25 +99,12 @@ def set_torch_device(gpu_ids):
     Args:
         gpu_ids: [list] list of GPU ids. If empty, cpu is used.
     """
-    if len(gpu_ids) == 1:  # 하나의 GPU만 사용하는 경우
-        return torch.device(f"cuda:{gpu_ids[0]}")  # 첫 번째 GPU
-    elif len(gpu_ids) > 1:  # 여러 GPU를 사용할 경우
-        # DataParallel을 사용할 때, 기본적으로 첫 번째 GPU에서 모델을 복제
+    if len(gpu_ids) == 1:
+        return torch.device(f"cuda:{gpu_ids[0]}")
+    elif len(gpu_ids) > 1:
         device = torch.device(f"cuda:{gpu_ids[0]}")
-        return device  # DataParallel을 사용하여 모델을 GPU에 분산
-    return torch.device("cpu")  # GPU가 없으면 CPU로
-
-# def set_torch_device(gpu_ids):
-#     """Returns correct torch.device.
-#
-#     Args:
-#         gpu_ids: [list] list of gpu ids. If empty, cpu is used.
-#     """
-#     if len(gpu_ids):
-#         # os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
-#         # os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_ids[0])
-#         return torch.device("cuda:{}".format(gpu_ids[0]))
-#     return torch.device("cpu")
+        return device
+    return torch.device("cpu")
 
 
 def fix_seeds(seed, with_torch=True, with_cuda=True):

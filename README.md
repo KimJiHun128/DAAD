@@ -1,69 +1,97 @@
-# DAAD
+# DAAD-CTCA
 
-DAAD is an anomaly detection research codebase for CTCA image experiments. It was developed by extending the original SimpleNet implementation with CTCA-specific data splitting, image-level augmentation, feature-level augmentation, feature selection, cross-validation, and automatic evaluation result export.
+DAAD-CTCA is a normal-only anomaly detection method for coronary CT
+angiography (CTCA) cross-sections. It extends SimpleNet's pretrained feature
+extractor, feature adapter, and discriminator with CTCA patient splits,
+image-level augmentation (ILA), feature-level augmentation (FLA), feature
+selection (FS), and patient-level evaluation.
 
-This repository is based on:
+## Installation
 
-- SimpleNet: A Simple Network for Image Anomaly Detection and Localization
-- Original repository: https://github.com/DonaldRR/SimpleNet
-- Paper: https://openaccess.thecvf.com/content/CVPR2023/papers/Liu_SimpleNet_A_Simple_Network_for_Image_Anomaly_Detection_and_Localization_CVPR_2023_paper.pdf
+On Linux with an NVIDIA GPU and a CUDA-compatible driver, create a Python 3.10
+environment from the repository root. The requirements pin PyTorch 2.4.1 and
+Torchvision 0.19.1 with CUDA 12.1 runtime packages.
 
-## Main Changes
+```bash
+python3.10 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
 
-Compared with the original SimpleNet code, this project adds:
+The first run needs access to the public pretrained backbone weights if they
+are absent from the PyTorch cache.
 
-- CTCA dataset loading with normal/disease patient folders.
-- Normal-only 4-fold cross-validation.
-- ILA, image-level augmentation for real and fake training images.
-- FLA, feature-level augmentation using noise, interpolation, and extrapolation modes.
-- FS, feature selection using GAP, GMP, both, or none.
-- Automatic run-folder naming using CV fold, ILA, FLA, and FS settings.
-- Automatic AUROC, AUPRC, AP, and inference-speed export to `evaluation_results.txt`.
-- Batch experiment scripts for ablation, feature-selection ratio, image-gap, and backbone experiments.
+## Dataset and cross-validation
 
-## Dataset Layout
-
-The expected CTCA dataset layout is:
+Supply your own prepared CTCA cross-section images. The repository does not
+distribute the ASOCA dataset or prepared patient images. Place images directly
+in each patient directory and use filenames that sort in the intended
+cross-section order. The loader accepts `.png`, `.jpg`, and `.jpeg`.
 
 ```text
 CTCA_8/
   test/
     N_1/
-    N_2/
+      0001.png
+      0002.png
     ...
     N_20/
     D_1/
-    D_2/
     ...
     D_20/
 ```
 
-`N_*` folders are treated as normal cases and `D_*` folders are treated as disease cases.
+Each fold trains on 15 normal subjects and tests on five held-out normal
+subjects plus all 20 diseased subjects. Both training streams use images
+from the same 15 normal subjects. The `test/` directory name is part of the
+on-disk layout for both training and testing.
 
-For cross-validation, all disease cases are always used for testing. The 20 normal cases are split into 4 folds:
+| Fold | Held-out normal subjects |
+| --- | --- |
+| 1 | `N_1` through `N_5` |
+| 2 | `N_6` through `N_10` |
+| 3 | `N_11` through `N_15` |
+| 4 | `N_16` through `N_20` |
 
-```text
-Fold 1 test normals: N_1  - N_5
-Fold 2 test normals: N_6  - N_10
-Fold 3 test normals: N_11 - N_15
-Fold 4 test normals: N_16 - N_20
-```
+## Main experiment settings
 
-For each fold, the remaining 15 normal cases are used as the unsupervised training set.
+The main run uses pretrained ResNet18 features from `layer2` and `layer3`, a
+256 → 256 feature adapter, patch size 3, stride 2, batch size 1024, resize 48
+and center crop 36. Training runs for up to 10 outer epochs with one
+discriminator pass per outer epoch. It can stop after three epochs without
+an improvement in training loss greater than 0.00001. Evaluation loads the
+saved best-loss checkpoint when it exists.
 
-## Installation
+The discriminator uses margin 0.5 and Adam with learning rate 0.0002 and
+weight decay 0.00001. The adapter uses AdamW with learning rate 0.0001 and
+PyTorch's default weight decay of 0.01.
 
-Create and activate a Python environment, then install the dependencies:
+- **ILA.** `--real_aug 1` enables brightness and contrast jitter of 0.2,
+  horizontal and vertical flips with probability 0.5 each, and random affine
+  rotation of ±30°, translation up to 20% per axis, and scale 0.8–1.2.
+  `--fake_aug 1` enables salt and pepper blocks, local elliptical
+  distortion, and elastic transformation with alpha 40 and sigma 3.
+  Setting either flag to 0 disables augmentation for that stream.
+- **FLA.** `--true_fla` and `--false_fla` select the real and fake modes.
+  Mode 0 passes through the original features. Mode 1 adds Gaussian noise.
+  Modes 2 and 3 append interpolated or extrapolated features, respectively.
+  Mode 5 returns the interpolation and extrapolation sets. Mode 6 builds
+  those two sets from noise-perturbed features. Interpolation and
+  extrapolation use lambda 0.5 and pair corresponding patch positions in
+  images separated by `--image_gap` (5 in the main run) within each batch.
+  Batches can span patient boundaries.
+- **FS.** After FLA, `gap` ranks patch-feature rows by the mean across
+  channels and `gmp` ranks them by the maximum. For a nonempty input with
+  `N` rows, each ranking selects `k = max(1, int(N * fs_keep_ratio))`.
+  `both` takes the union of those indices and removes duplicates. The
+  final count depends on the overlap between rankings and can exceed
+  `k`. The main run applies `fs_keep_ratio=0.5` to each ranking.
+  `none` passes through all rows.
 
-```bash
-pip install -r requirements.txt
-```
+## Single experiment
 
-The code expects PyTorch with CUDA support when running GPU experiments.
 
-## Single Experiment
-
-Example main experiment:
+Run this command from the repository root for fold 1 of the main configuration. Set `--gpu` to your CUDA device index.
 
 ```bash
 python3 main.py \
@@ -71,7 +99,7 @@ python3 main.py \
   --seed 101 \
   --log_group daad_ctca_cv \
   --log_project CTCA \
-  --results_path /home/jihun/PycharmProjects/DAAD/results \
+  --results_path ./results \
   --run_name main_seed101 \
   net \
   -b resnet18 \
@@ -109,77 +137,69 @@ python3 main.py \
   --contrast 0.2 \
   --hflip 0.5 \
   --vflip 0.5 \
-  CTCA /home/jihun/PycharmProjects/DAAD/CTCA_8
+  CTCA ./CTCA_8
 ```
 
-## Important Parameters
+## Four-fold experiments
 
-`--real_aug` and `--fake_aug` control image-level augmentation.
+For the main configuration alone, repeat the single-run command with
+`--cv_fold` set to 1, 2, 3, and 4. The run directory includes the fold number.
 
-- `0`: disabled
-- `1`: enabled
-
-`--true_fla` and `--false_fla` control feature-level augmentation.
-
-- `0`: original features
-- `1`: original features with noise
-- `2`: original features with interpolation
-- `3`: original features with extrapolation
-- `5`: interpolation and extrapolation
-- `6`: noise, interpolation, and extrapolation
-
-`--fs_mode` controls feature selection.
-
-- `none`: disabled
-- `gap`: GAP-based feature selection
-- `gmp`: GMP-based feature selection
-- `both`: union of GAP-selected and GMP-selected feature maps
-
-`--fs_keep_ratio` controls the selection ratio for each FS mode.
-
-`--image_gap` controls the gap used for feature-level interpolation and extrapolation.
-
-## Batch CV Experiments
-
-`연속 실험6` runs the current cross-validation experiment set. It includes:
-
-- Main DAAD setting.
-- ILA, FLA, and FS ablations.
-- FS mode comparison.
-- FS keep-ratio sensitivity.
-- Image-gap sensitivity.
-- Backbone comparison.
-
-Run it with:
+To run the full experiment suite across all four folds, use the launcher
+from the repository root. It includes the main setting, module ablations,
+FS mode and ratio comparisons, image-gap sensitivity, and backbone
+comparisons. It uses seed 101 and skips a run when its
+`evaluation_results.txt` already exists.
 
 ```bash
-bash "연속 실험6"
+bash run_cv_experiments.sh
+
+# Optional overrides
+GPU=0 DATA_PATH="./CTCA_8" RESULTS_PATH="./results" bash run_cv_experiments.sh
 ```
 
-The script has skip logic. If an experiment folder already contains `evaluation_results.txt`, that run is skipped.
+The launcher starts a background job and writes progress to
+`continuous6.log` and individual run output to
+`output6_<experiment>_fold<fold>_seed<seed>.log`.
 
-## Outputs
+## Patient-level evaluation and outputs
 
-The final output for each run is:
+The cross-section score is the maximum patch-level discriminator score.
+For each patient, `evaluate_patient_level.py` computes the percentage of
+cross-sections whose score strictly exceeds the anomaly threshold
+`tau = 0.5`. It uses those patient scores to compute AUROC, trapezoidal
+AUPRC, and average precision separately for each fold.
+
+The persistent report for the single-run example is:
 
 ```text
-results/CTCA/<log_group>/<run_name>/evaluation_results.txt
+results/CTCA/daad_ctca_cv/main_seed101_CVfold1of4_ILA1_truefla5_fakefla5_FSboth/evaluation_results.txt
 ```
 
-This file contains:
+The report includes patient-level metrics, test throughput and timing, and
+group-wise abnormal-ratio statistics. The evaluator reads transient
+`*_scores.xlsx` files under `models/0/savefile/excel/`. After successful
+evaluation, the pipeline removes the model directory, including temporary
+score sheets, checkpoints, TensorBoard logs, and training-loss artifacts.
+The launcher produces one report per run and fold.
 
-- AUROC
-- AUPRC
-- Average Precision
-- Total test images
-- Total test time
-- Seconds per image
-- Images per second
-- Seconds per patient/dataset
-- Group-wise abnormal-ratio statistics
+## Code lineage and licenses
 
-Large generated files such as datasets, checkpoints, logs, Excel files, and plots are intentionally ignored by git.
+`simplenet.py`, `SimpleNet`, and `MVTecDataset` are compatibility names
+inherited from the original SimpleNet execution structure.
 
-## Notes
+| Files | Origin and role |
+| --- | --- |
+| `simplenet.py` | Extends SimpleNet's feature extraction, patch handling, adapter, discriminator, and training loop with FLA, FS, and CTCA evaluation integration. |
+| `main.py`, `datasets/mvtec.py` | Adapt SimpleNet's CLI and dataset interface for CTCA loading, ILA, and the normal-only folds. |
+| `backbones.py`, `resnet.py`, `common.py`, `metrics.py`, `utils.py` | Reuse or adapt SimpleNet's backbone, feature processing, metric, and runtime utilities. `resnet.py` is identical to the inspected upstream SimpleNet file. |
+| `evaluate_patient_level.py`, `run_cv_experiments.sh` | DAAD-CTCA patient-level reporting and experiment orchestration. |
 
-The implementation keeps `simplenet.py`, `SimpleNet`, and `MVTecDataset` as compatibility names because they are part of the original execution path. Project-facing documentation, logs, and experiment naming use DAAD.
+The [MIT license](LICENSE) preserves the DAAD and SimpleNet copyright
+notices. The code also retains attribution for PatchCore routines inherited
+through SimpleNet. The upstream [Apache 2.0 license](third_party/patchcore/LICENSE)
+and [notice](third_party/patchcore/NOTICE) accompany those portions.
+
+- [SimpleNet source](https://github.com/DonaldRR/SimpleNet)
+- [SimpleNet paper](https://openaccess.thecvf.com/content/CVPR2023/papers/Liu_SimpleNet_A_Simple_Network_for_Image_Anomaly_Detection_and_Localization_CVPR_2023_paper.pdf)
+- [PatchCore source](https://github.com/amazon-science/patchcore-inspection)
