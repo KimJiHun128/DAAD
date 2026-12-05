@@ -48,7 +48,7 @@ class Preprocessing(torch.nn.Module):
 
         self.preprocessing_modules = torch.nn.ModuleList()
         for input_dim in input_dims:
-            # 각 입력 차원을 output_dim으로 변환하는 MeanMapper 모듈 생성
+
             module = MeanMapper(output_dim)
             self.preprocessing_modules.append(module)
 
@@ -154,17 +154,17 @@ class NetworkFeatureAggregator(torch.nn.Module):
         self.backbone = backbone
         self.device = device
         self.train_backbone = train_backbone
-        if not hasattr(backbone, "hook_handles"):# 백본 모델에 hook_handles 속성이 없다면 새로 추가
+        if not hasattr(backbone, "hook_handles"):
             self.backbone.hook_handles = []
-        for handle in self.backbone.hook_handles:# 기존 hook_handles가 있으면 제거
+        for handle in self.backbone.hook_handles:
             handle.remove()
-        self.outputs = {}# 특징을 저장할 딕셔너리
-        # 각 추출 레이어에 대해 hook 설정
+        self.outputs = {}
+
         for extract_layer in layers_to_extract_from:
             forward_hook = ForwardHook(
                 self.outputs, extract_layer, layers_to_extract_from[-1]
             )
-            if "." in extract_layer:# 레이어가 '모듈.인덱스' 형식인 경우, 해당 모듈과 인덱스를 처리
+            if "." in extract_layer:
                 extract_block, extract_idx = extract_layer.split(".")
                 network_layer = backbone.__dict__["_modules"][extract_block]
                 if extract_idx.isnumeric():
@@ -174,25 +174,25 @@ class NetworkFeatureAggregator(torch.nn.Module):
                     network_layer = network_layer.__dict__["_modules"][extract_idx]
             else:
                 network_layer = backbone.__dict__["_modules"][extract_layer]
-            # 레이어가 Sequential 모듈이라면 마지막 레이어에 hook 추가
+
             if isinstance(network_layer, torch.nn.Sequential):
                 self.backbone.hook_handles.append(
                     network_layer[-1].register_forward_hook(forward_hook)
                 )
-            else:# 일반 레이어에 hook 추가
+            else:
                 self.backbone.hook_handles.append(
                     network_layer.register_forward_hook(forward_hook)
                 )
         self.to(self.device)
 
     def forward(self, images, eval=True):
-        """입력 이미지에 대한 특징을 추출하고 반환."""
+        """Extract and return backbone features."""
         self.outputs.clear()
-        # 백본 모델을 학습하는 경우, eval이 False일 때만 학습
+
         if self.train_backbone and not eval:
             self.backbone(images)
         else:
-            with torch.no_grad():# eval 모드에서는 gradient 계산 없이 forward 패스 실행
+            with torch.no_grad():
                 # The backbone will throw an Exception once it reached the last
                 # layer to compute features from. Computation will stop there.
                 try:
@@ -205,13 +205,13 @@ class NetworkFeatureAggregator(torch.nn.Module):
         """Computes the feature dimensions for all layers given input_shape."""
         _input = torch.ones([1] + list(input_shape)).to(self.device)
         _output = self(_input)
-        # 각 추출 레이어의 특징 차원 반환
+
         return [_output[layer].shape[1] for layer in self.layers_to_extract_from]
 
 
 class ForwardHook:
     def __init__(self, hook_dict, layer_name: str, last_layer_to_extract: str):
-        """각 레이어의 출력값을 hook으로 저장하기 위한 클래스."""
+        """Store the output of an extraction layer."""
         self.hook_dict = hook_dict
         self.layer_name = layer_name
         self.raise_exception_to_break = copy.deepcopy(
@@ -219,8 +219,8 @@ class ForwardHook:
         )
 
     def __call__(self, module, input, output):
-        """hook이 호출될 때 실행되는 함수로, 레이어 출력값을 저장."""
-        self.hook_dict[self.layer_name] = output # 지정된 레이어의 출력을 hook_dict에 저장
+        """Store the layer output when the hook runs."""
+        self.hook_dict[self.layer_name] = output
         # if self.raise_exception_to_break:
         #     raise LastLayerToExtractReachedException()
         return None
@@ -228,5 +228,3 @@ class ForwardHook:
 
 class LastLayerToExtractReachedException(Exception):
     pass
-
-

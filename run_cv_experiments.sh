@@ -1,8 +1,10 @@
+#!/usr/bin/env bash
+
 nohup bash -c '
-GPU=1
+GPU=${GPU:-1}
 LOG_GROUP=daad_ctca_cv6
-RESULTS_PATH=/home/jihun/PycharmProjects/DAAD/results
-DATA_PATH=/home/jihun/PycharmProjects/DAAD/CTCA_8
+RESULTS_PATH=${RESULTS_PATH:-./results}
+DATA_PATH=${DATA_PATH:-./CTCA_8}
 SEEDS="101"
 FOLDS="1 2 3 4"
 
@@ -37,7 +39,7 @@ run_experiment() {
     --seed $seed \
     --log_group $LOG_GROUP \
     --log_project CTCA \
-    --results_path $RESULTS_PATH \
+    --results_path "$RESULTS_PATH" \
     --run_name ${exp_name}_seed${seed} \
     net \
     -b $backbone \
@@ -75,7 +77,7 @@ run_experiment() {
     --contrast 0.2 \
     --hflip 0.5 \
     --vflip 0.5 \
-    CTCA $DATA_PATH \
+    CTCA "$DATA_PATH" \
     > output6_${exp_name}_fold${fold}_seed${seed}.log 2>&1
 }
 
