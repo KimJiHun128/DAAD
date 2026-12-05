@@ -159,7 +159,7 @@ GPU=0 DATA_PATH="./CTCA_8" RESULTS_PATH="./results" bash run_cv_experiments.sh
 
 The launcher starts a background job and writes progress to
 `continuous6.log` and individual run output to
-`output6_<experiment>_fold<fold>_seed<seed>.log`.
+`output6_<experiment>_fold<fold>_seed101.log`.
 
 ## Patient-level evaluation and outputs
 
